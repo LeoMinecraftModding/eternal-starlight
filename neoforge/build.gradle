@@ -1,5 +1,9 @@
+import net.darkhax.curseforgegradle.TaskPublishCurseForge
+
 plugins {
     id "com.gradleup.shadow"
+    id "net.darkhax.curseforgegradle" version "1.3.33"
+    id "com.modrinth.minotaur" version "2.10.0"
 }
 
 architectury {
@@ -104,3 +108,57 @@ publishing {
         // Add repositories to publish to here.
     }
 }
+
+def publishReleaseType = (project.findProperty("releaseType") ?: "release").toString()
+def publishDryRun = project.hasProperty("dryRun")
+def publishChangelog = rootProject.file(project.findProperty("changelogFile") ?: "changelog/" + rootProject.mod_version + ".md")
+def publishChangelogMessage = "Missing " + publishChangelog + " - write the changelog for " + rootProject.mod_version + " to that file, or pass -PchangelogFile=<file>"
+def publishChangelogText = providers.provider {
+    if (!publishChangelog.isFile()) {
+        throw new GradleException(publishChangelogMessage)
+    }
+    publishChangelog.getText("UTF-8")
+}
+def curseforgeToken = publishDryRun
+        ? providers.provider { "dry-run" }
+        : providers.environmentVariable("CURSEFORGE_TOKEN").orElse(providers.gradleProperty("curseforge_token"))
+def modrinthToken = publishDryRun
+        ? providers.provider { "dry-run" }
+        : providers.environmentVariable("MODRINTH_TOKEN").orElse(providers.gradleProperty("modrinth_token"))
+
+tasks.register("publishCurseForge", TaskPublishCurseForge) {
+    group = "publishing"
+    description = "Uploads the NeoForge jar to CurseForge"
+    dependsOn tasks.remapJar
+    debugMode = publishDryRun
+    apiToken = curseforgeToken
+    doFirst {
+        if (!publishChangelog.isFile()) {
+            throw new GradleException(publishChangelogMessage)
+        }
+    }
+    def mainFile = upload(rootProject.curseforge_project_id, tasks.remapJar)
+    mainFile.displayName = project.version
+    mainFile.changelog = publishChangelog
+    mainFile.changelogType = "markdown"
+    mainFile.releaseType = publishReleaseType
+    mainFile.addGameVersion(rootProject.minecraft_version)
+    mainFile.addModLoader("NeoForge")
+    mainFile.addEnvironment("Client", "Server")
+    mainFile.addJavaVersion("Java 21")
+}
+
+modrinth {
+    token = modrinthToken
+    projectId = rootProject.modrinth_project_id
+    versionNumber = project.version
+    versionName = project.version
+    versionType = publishReleaseType
+    uploadFile = tasks.remapJar
+    gameVersions = [rootProject.minecraft_version]
+    loaders = ["neoforge"]
+    environment = "client_and_server"
+    changelog = publishChangelogText
+    debugMode = publishDryRun
+}
+

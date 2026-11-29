@@ -5,7 +5,6 @@ import cn.leolezury.eternalstarlight.common.registry.ESSoundEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.sounds.SoundSource;
 
 public class ConicerasDrillSoundInstance extends AbstractTickableSoundInstance {
 	private static final float VOLUME_STEP = 0.05F;
