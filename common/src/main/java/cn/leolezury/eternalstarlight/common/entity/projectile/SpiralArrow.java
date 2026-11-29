@@ -31,10 +31,27 @@ public class SpiralArrow extends AbstractArrow {
 
 	public SpiralArrow(Level level, LivingEntity livingEntity, ItemStack itemStack, @Nullable ItemStack itemStack2) {
 		super(ESEntities.SPIRAL_ARROW.get(), livingEntity, level, itemStack, itemStack2);
+		// this prevents the arrow from discarding after it hits the target
+		setPierceLevel((byte) (getPierceLevel() + 1));
 	}
 
 	public SpiralArrow(Level level, double d, double e, double f, ItemStack itemStack, @Nullable ItemStack itemStack2) {
 		super(ESEntities.SPIRAL_ARROW.get(), d, e, f, level, itemStack, itemStack2);
+		setPierceLevel((byte) (getPierceLevel() + 1));
+	}
+
+	@Override
+	protected void defineSynchedData(SynchedEntityData.Builder builder) {
+		super.defineSynchedData(builder);
+		builder.define(ATTACHED, false);
+	}
+
+	public boolean isAttached() {
+		return this.entityData.get(ATTACHED);
+	}
+
+	public void setAttached(boolean attached) {
+		this.entityData.set(ATTACHED, attached);
 	}
 
 	@Override
@@ -56,17 +73,15 @@ public class SpiralArrow extends AbstractArrow {
 
 	@Override
 	protected void onHitEntity(EntityHitResult result) {
-		if (this.level().isClientSide) return;
-		if (this.attachedTarget != null) return;
-		if (!(result.getEntity() instanceof LivingEntity living)) return;
-		if (!living.isAlive()) return;
-
-		this.attachedTarget = living;
-		this.attachedTicks = 20;
-		this.pickup = Pickup.DISALLOWED;
-		this.setDeltaMovement(Vec3.ZERO);
-		this.setNoGravity(true);
-		this.setAttached(true);
+		super.onHitEntity(result);
+		if (!this.level().isClientSide && result.getEntity() instanceof LivingEntity living && living.isAlive()) {
+			this.attachedTarget = living;
+			this.attachedTicks = 20;
+			this.pickup = Pickup.DISALLOWED;
+			this.setDeltaMovement(Vec3.ZERO);
+			this.setNoGravity(true);
+			this.setAttached(true);
+		}
 	}
 
 	@Override
@@ -86,7 +101,7 @@ public class SpiralArrow extends AbstractArrow {
 				if (this.attachedTicks % 2 == 0) {
 					Entity owner = this.getOwner();
 					this.attachedTarget.invulnerableTime = 0;
-					this.attachedTarget.hurt(this.damageSources().arrow(this, owner != null ? owner : this), 1.0F);
+					this.attachedTarget.hurt(this.damageSources().arrow(this, owner != null ? owner : this), (float) (getBaseDamage() * 0.5) + Math.max(getPierceLevel() - 1, 0) * 0.15F);
 				}
 				this.attachedTicks--;
 				if (this.attachedTicks <= 0) {
@@ -105,19 +120,5 @@ public class SpiralArrow extends AbstractArrow {
 	@Override
 	protected ItemStack getDefaultPickupItem() {
 		return ESItems.SPIRAL_ARROW.get().getDefaultInstance();
-	}
-
-	@Override
-	protected void defineSynchedData(SynchedEntityData.Builder builder) {
-		super.defineSynchedData(builder);
-		builder.define(ATTACHED, false);
-	}
-
-	public boolean isAttached() {
-		return this.entityData.get(ATTACHED);
-	}
-
-	public void setAttached(boolean attached) {
-		this.entityData.set(ATTACHED, attached);
 	}
 }

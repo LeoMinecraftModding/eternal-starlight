@@ -133,6 +133,20 @@ public class Coniceras extends Animal implements Charger {
 		}
 
 		@Override
+		protected boolean canStartCharge(Entity target) {
+			return Coniceras.this.isInWater() && isWaterAhead(directionTo(target));
+		}
+
+		private boolean isWaterAhead(Vec3 direction) {
+			if (direction.lengthSqr() < 1.0E-6D) {
+				return true;
+			}
+			Vec3 lookAhead = direction.normalize().scale(Coniceras.this.getBbWidth() * 0.5D + 0.5D);
+			BlockPos ahead = BlockPos.containing(Coniceras.this.getX() + lookAhead.x, Coniceras.this.getY() + 0.1D, Coniceras.this.getZ() + lookAhead.z);
+			return Coniceras.this.level().getFluidState(ahead).is(FluidTags.WATER);
+		}
+
+		@Override
 		public void start() {
 			attackCooldown = 0;
 			super.start();
@@ -242,11 +256,11 @@ public class Coniceras extends Animal implements Charger {
 			this.xBodyRot += (-90.0F - this.xBodyRot) * 0.02F;
 		}
 
-		if (!this.level().isClientSide && this.isCharging()) {
-			this.setYRot(this.yHeadRot);
-			this.yBodyRot = this.yHeadRot;
-		}
 		if (this.isCharging()) {
+			if (!this.level().isClientSide) {
+				this.setYRot(this.yHeadRot);
+			}
+			this.yBodyRot = this.yHeadRot;
 			this.chargeAnimationState.startIfStopped(this.tickCount);
 		}
 	}

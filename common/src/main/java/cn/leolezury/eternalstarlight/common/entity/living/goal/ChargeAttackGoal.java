@@ -87,11 +87,15 @@ public class ChargeAttackGoal extends Goal {
 			return false;
 		}
 		Entity target = findTarget();
-		if (target == null || isHazardAhead(directionTo(target))) {
+		if (target == null || isHazardAhead(directionTo(target)) || !canStartCharge(target)) {
 			return false;
 		}
 		chargeTarget = target;
 		chargeTargetPos = target.getBoundingBox().getCenter();
+		return true;
+	}
+
+	protected boolean canStartCharge(Entity target) {
 		return true;
 	}
 
@@ -312,7 +316,7 @@ public class ChargeAttackGoal extends Goal {
 		mob.setDeltaMovement(0.0D, mob.getDeltaMovement().y, 0.0D);
 	}
 
-	private Vec3 directionTo(Entity target) {
+	protected Vec3 directionTo(Entity target) {
 		Vec3 offset = target.getBoundingBox().getCenter().subtract(mob.position());
 		return new Vec3(offset.x, 0.0D, offset.z);
 	}
