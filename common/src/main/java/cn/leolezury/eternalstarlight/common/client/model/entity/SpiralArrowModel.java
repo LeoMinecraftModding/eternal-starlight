@@ -39,8 +39,14 @@ public class SpiralArrowModel<T extends SpiralArrow> extends EntityModel<T> {
 
 	@Override
 	public void setupAnim(T entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
-		root.yRot = netHeadYaw * Mth.DEG_TO_RAD;
-		root.xRot = headPitch * Mth.DEG_TO_RAD;
+		float pitch = headPitch;
+		// [Vanilla copy] ArrowRenderer#render, the shake applied while stuck in a block
+		float shake = (float) entity.shakeTime - Mth.frac(ageInTicks);
+		if (shake > 0.0F) {
+			pitch -= Mth.sin(shake * 3.0F) * shake;
+		}
+		this.root.yRot = netHeadYaw * Mth.DEG_TO_RAD;
+		this.root.xRot = pitch * Mth.DEG_TO_RAD;
 	}
 
 	@Override
