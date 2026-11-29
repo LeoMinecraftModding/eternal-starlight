@@ -29,8 +29,10 @@ import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
@@ -40,8 +42,7 @@ import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 public class AlloyFurnaceBlockEntity extends BaseContainerBlockEntity implements WorldlyContainer {
 	private static final String TAG_LIT_TICKS = "lit_ticks";
@@ -174,7 +175,7 @@ public class AlloyFurnaceBlockEntity extends BaseContainerBlockEntity implements
 				entity.coolingEfficiency = 0;
 			}
 			List<ItemStack> ingredients = entity.getIngredientItems();
-			RecipeHolder<AlloyRecipe> recipeHolder = entity.quickCheck.getRecipeFor(CraftingInput.of(3, 3, ingredients), level).orElse(null);
+			RecipeHolder<AlloyRecipe> recipeHolder = entity.findRecipe(ingredients).orElse(null);
 			if (entity.canBurn() && entity.litTicks <= 0) {
 				ItemStack fuel = entity.getItem(AlloyFurnaceMenu.FUEL_SLOT);
 				if (!fuel.isEmpty() && isFuel(fuel)) {
@@ -236,9 +237,7 @@ public class AlloyFurnaceBlockEntity extends BaseContainerBlockEntity implements
 				for (int i = 0; i < Math.min(recipe.results().size(), 3); i++) {
 					AlloyRecipe.Result result = recipe.results().get(i);
 					ItemStack stack = result.getResultItem(level.getRandom());
-					if (stack.isEmpty()) {
-						break;
-					} else {
+					if (!stack.isEmpty()) {
 						ItemStack existingResult = entity.getItem(AlloyFurnaceMenu.RESULT_SLOT_START + i);
 						entity.setItem(AlloyFurnaceMenu.RESULT_SLOT_START + i, stack.copyWithCount(stack.getCount() + existingResult.getCount()));
 					}
@@ -307,11 +306,8 @@ public class AlloyFurnaceBlockEntity extends BaseContainerBlockEntity implements
 	}
 
 	private boolean canBurn() {
-		if (level == null) {
-			return false;
-		}
-		Optional<RecipeHolder<AlloyRecipe>> recipeHolder = quickCheck.getRecipeFor(CraftingInput.of(3, 3, getIngredientItems()), level);
-		if (getIngredientItems().stream().anyMatch(stack -> !stack.isEmpty()) && recipeHolder.isPresent()) {
+		Optional<RecipeHolder<AlloyRecipe>> recipeHolder = findRecipe(getIngredientItems());
+		if (recipeHolder.isPresent()) {
 			AlloyRecipe recipe = recipeHolder.get().value();
 			for (int i = 0; i < Math.min(recipe.results().size(), 3); i++) {
 				AlloyRecipe.Result result = recipe.results().get(i);
@@ -348,7 +344,7 @@ public class AlloyFurnaceBlockEntity extends BaseContainerBlockEntity implements
 		if (level != null && index >= AlloyFurnaceMenu.INGREDIENT_SLOT_START && index < AlloyFurnaceMenu.INGREDIENT_SLOT_END && !unchanged) {
 			List<ItemStack> ingredients = getItems().subList(AlloyFurnaceMenu.INGREDIENT_SLOT_START, AlloyFurnaceMenu.INGREDIENT_SLOT_END);
 			ingredients.set(index - AlloyFurnaceMenu.INGREDIENT_SLOT_START, stack);
-			this.quickCheck.getRecipeFor(CraftingInput.of(3, 3, ingredients), level).ifPresentOrElse(holder -> this.totalBurnTicks = holder.value().burnTime(), () -> this.totalBurnTicks = 0);
+			findRecipe(ingredients).ifPresentOrElse(holder -> this.totalBurnTicks = holder.value().burnTime(), () -> this.totalBurnTicks = 0);
 			this.burnTicks = 0;
 			this.setChanged();
 		}
@@ -445,16 +441,85 @@ public class AlloyFurnaceBlockEntity extends BaseContainerBlockEntity implements
 
 	@Override
 	public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
-		if (index == AlloyFurnaceMenu.FUEL_SLOT || index == AlloyFurnaceMenu.COOLING_SLOT || level == null) {
+		if (index < AlloyFurnaceMenu.INGREDIENT_SLOT_START || index >= AlloyFurnaceMenu.INGREDIENT_SLOT_END) {
 			return canPlaceItem(index, stack);
-		} else {
-			Optional<RecipeHolder<AlloyRecipe>> recipeHolder = quickCheck.getRecipeFor(CraftingInput.of(3, 3, getIngredientItems()), level);
-			if (recipeHolder.isPresent()) {
-				return !getItem(index).isEmpty() && canPlaceItem(index, stack);
-			} else {
-				return canPlaceItem(index, stack);
+		}
+		return canPlaceItem(index, stack) && canAcceptIngredient(index, stack);
+	}
+
+	// Alloy recipes are shapeless but still need one item per used slot, so automation may only fill
+	// empty slots until the grid matches a recipe, and may only then keep topping used slots up as a queue.
+	private boolean canAcceptIngredient(int index, ItemStack stack) {
+		if (level == null) {
+			return true;
+		}
+		List<ItemStack> grid = getIngredientItems();
+		boolean matches = findRecipe(grid).isPresent();
+		ItemStack existing = grid.get(index);
+		if (!existing.isEmpty()) {
+			return matches && ItemStack.isSameItemSameComponents(existing, stack);
+		}
+		if (matches) {
+			return false;
+		}
+		List<ItemStack> tentative = new ArrayList<>(grid);
+		tentative.set(index, stack);
+		if (findRecipe(tentative).isPresent()) {
+			return true;
+		}
+		Map<Item, Integer> slotCounts = countSlots(tentative);
+		for (RecipeHolder<AlloyRecipe> holder : getAlloyRecipes()) {
+			if (fitsRecipe(holder.value(), slotCounts)) {
+				return true;
 			}
 		}
+		return false;
+	}
+
+	private Optional<RecipeHolder<AlloyRecipe>> findRecipe(List<ItemStack> grid) {
+		if (level == null) {
+			return Optional.empty();
+		}
+		return quickCheck.getRecipeFor(CraftingInput.of(3, 3, grid), level);
+	}
+
+	private List<RecipeHolder<AlloyRecipe>> getAlloyRecipes() {
+		if (level == null) {
+			return List.of();
+		}
+		return level.getRecipeManager().getAllRecipesFor(ESRecipes.ALLOY.get());
+	}
+
+	private static Map<Item, Integer> countSlots(List<ItemStack> grid) {
+		Map<Item, Integer> slotCounts = new HashMap<>();
+		for (ItemStack stack : grid) {
+			if (!stack.isEmpty()) {
+				slotCounts.merge(stack.getItem(), 1, Integer::sum);
+			}
+		}
+		return slotCounts;
+	}
+
+	private static int recipeSlotsFor(AlloyRecipe recipe, Item item) {
+		int slots = 0;
+		for (Ingredient ingredient : recipe.getIngredients()) {
+			if (ingredient.test(item.getDefaultInstance())) {
+				slots++;
+			}
+		}
+		return slots;
+	}
+
+	private static boolean fitsRecipe(AlloyRecipe recipe, Map<Item, Integer> slotCounts) {
+		if (slotCounts.isEmpty()) {
+			return false;
+		}
+		for (Map.Entry<Item, Integer> entry : slotCounts.entrySet()) {
+			if (recipeSlotsFor(recipe, entry.getKey()) < entry.getValue()) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	@Override

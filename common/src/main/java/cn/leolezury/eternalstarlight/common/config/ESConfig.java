@@ -5,6 +5,10 @@ import cn.leolezury.eternalstarlight.common.platform.ESPlatform;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.stream.JsonReader;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 
 import java.io.File;
 import java.io.FileReader;
@@ -30,8 +34,19 @@ public class ESConfig {
 	public boolean aethersentMeteorReplaceBlocks = false;
 	public int mobMaxTearyTicks = 200;
 	public int mobSpawnPreventionRange = 6;
+	public PortalConfig portalConfig = new PortalConfig();
 	public MobsConfig mobsConfig = new MobsConfig();
 	public ItemsConfig itemsConfig = new ItemsConfig();
+
+	public static class PortalConfig {
+		public String returnDimension = Level.OVERWORLD.location().toString();
+		public boolean activatableInAnyDimension = true;
+
+		public ResourceKey<Level> returnDimensionKey() {
+			ResourceLocation location = returnDimension == null ? null : ResourceLocation.tryParse(returnDimension);
+			return ResourceKey.create(Registries.DIMENSION, location == null ? Level.OVERWORLD.location() : location);
+		}
+	}
 
 	public static class MobsConfig {
 		public MobConfig boarwarf = new MobConfig(30, 10, true);

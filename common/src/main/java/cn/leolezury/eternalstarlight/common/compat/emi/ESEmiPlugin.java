@@ -18,10 +18,9 @@ import dev.emi.emi.api.recipe.VanillaEmiRecipeCategories;
 import dev.emi.emi.api.render.EmiRenderable;
 import dev.emi.emi.api.stack.EmiStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.ItemLike;
@@ -79,9 +78,8 @@ public class ESEmiPlugin implements EmiPlugin {
 			ResourceLocation id = original.id().withPrefix("/");
 			registry.removeRecipes(recipe -> recipe.getId() != null && recipe.getId().equals(original.id()));
 			if (original.value() instanceof AccessoryCombinationRecipe) {
-				for (ItemStack accessory : ESAccessoryUtil.getAccessoryItems()) {
-					ResourceLocation accessoryId = id.withSuffix("/" + BuiltInRegistries.ITEM.getKey(accessory.getItem()).getPath());
-					registry.addRecipe(new AccessoryCombinationEmiRecipe(accessoryId, accessory));
+				for (Item accessory : ESAccessoryUtil.getAccessoryItems()) {
+					registry.addRecipe(new AccessoryCombinationEmiRecipe(accessory));
 				}
 			} else if (original.value() instanceof ToolModificationRecipe tool) {
 				registry.addRecipe(new ToolModificationEmiRecipe(id, tool));

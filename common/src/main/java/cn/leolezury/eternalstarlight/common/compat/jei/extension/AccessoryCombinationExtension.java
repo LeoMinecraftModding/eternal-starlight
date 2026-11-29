@@ -10,21 +10,24 @@ import mezz.jei.api.recipe.IFocus;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.category.extensions.vanilla.crafting.ICraftingCategoryExtension;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 public class AccessoryCombinationExtension implements ICraftingCategoryExtension<AccessoryCombinationRecipe> {
 	@Override
 	public void setRecipe(RecipeHolder<AccessoryCombinationRecipe> recipeHolder, IRecipeLayoutBuilder builder, ICraftingGridHelper craftingGridHelper, IFocusGroup focuses) {
-		List<ItemStack> accessories = ESAccessoryUtil.getAccessoryItems();
+		Set<Item> accessories = ESAccessoryUtil.getAccessoryItems();
 		ItemStack accessory = focusedAccessory(focuses, accessories);
-		List<ItemStack> targets = ESAccessoryUtil.getCombinationTargets(accessory);
+		Set<Item> targets = ESAccessoryUtil.getCombinationTargets(accessory);
 
-		craftingGridHelper.createAndSetInputs(builder, VanillaTypes.ITEM_STACK, List.of(List.of(accessory), targets), 3, 3);
-		builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStacks(accessories);
-		builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStacks(ESAccessoryUtil.getAllCombinationTargets());
+		craftingGridHelper.createAndSetInputs(builder, VanillaTypes.ITEM_STACK, List.of(List.of(accessory), stacks(targets)), 3, 3);
+		builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStacks(stacks(accessories));
+		builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStacks(stacks(ESAccessoryUtil.getAllCombinationTargets()));
 
 		craftingGridHelper.createAndSetOutputs(builder, List.of(firstResult(accessory, targets)));
 	}
@@ -49,24 +52,29 @@ public class AccessoryCombinationExtension implements ICraftingCategoryExtension
 		}
 	}
 
-	private static ItemStack focusedAccessory(IFocusGroup focuses, List<ItemStack> accessories) {
+	private static ItemStack focusedAccessory(IFocusGroup focuses, Set<Item> accessories) {
 		for (IFocus<ItemStack> focus : focuses.getItemStackFocuses().toList()) {
 			ItemStack focused = focus.getTypedValue().getIngredient();
-			for (ItemStack accessory : accessories) {
-				if (accessory.is(focused.getItem())) {
-					return accessory;
+			for (Item accessory : accessories) {
+				if (accessory == focused.getItem()) {
+					return accessory.getDefaultInstance();
 				}
 			}
-			for (ItemStack accessory : accessories) {
-				if (ESAccessoryUtil.getCombinationTargets(accessory).stream().anyMatch(target -> target.is(focused.getItem()))) {
-					return accessory;
+			for (Item accessory : accessories) {
+				if (ESAccessoryUtil.getCombinationTargets(accessory.getDefaultInstance()).stream().anyMatch(target -> target == focused.getItem())) {
+					return accessory.getDefaultInstance();
 				}
 			}
 		}
-		return accessories.isEmpty() ? ItemStack.EMPTY : accessories.getFirst();
+		return accessories.stream().findFirst().map(Item::getDefaultInstance).orElse(ItemStack.EMPTY);
 	}
 
-	private static ItemStack firstResult(ItemStack accessory, List<ItemStack> targets) {
-		return targets.isEmpty() ? ItemStack.EMPTY : ESAccessoryUtil.copyAndApplyAccessory(targets.getFirst(), accessory);
+	private static ItemStack firstResult(ItemStack accessory, Set<Item> targets) {
+		Optional<Item> first = targets.stream().findFirst();
+		return first.isEmpty() ? ItemStack.EMPTY : ESAccessoryUtil.copyAndApplyAccessory(first.get().getDefaultInstance(), accessory);
+	}
+
+	private static List<ItemStack> stacks(Set<Item> items) {
+		return items.stream().map(Item::getDefaultInstance).toList();
 	}
 }

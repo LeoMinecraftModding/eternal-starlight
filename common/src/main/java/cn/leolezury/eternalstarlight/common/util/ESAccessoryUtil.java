@@ -105,37 +105,32 @@ public class ESAccessoryUtil {
 		return result;
 	}
 
-	public static List<ItemStack> getAccessoryItems() {
-		List<ItemStack> items = new ArrayList<>();
+	public static Set<Item> getAccessoryItems() {
+		Set<Item> items = new LinkedHashSet<>();
 		for (Item item : BuiltInRegistries.ITEM) {
-			ItemStack stack = item.getDefaultInstance();
-			if (stack.has(ESDataComponents.ACCESSORY.get())) {
-				items.add(stack);
+			if (item.components().has(ESDataComponents.ACCESSORY.get())) {
+				items.add(item);
 			}
 		}
 		return items;
 	}
 
-	public static List<ItemStack> getCombinationTargets(ItemStack accessory) {
-		List<ItemStack> targets = new ArrayList<>();
+	public static Set<Item> getCombinationTargets(ItemStack accessory) {
+		Set<Item> targets = new LinkedHashSet<>();
 		Accessory data = accessory.get(ESDataComponents.ACCESSORY.get());
 		if (data == null) {
 			return targets;
 		}
 		for (Holder<Item> target : BuiltInRegistries.ITEM.getTagOrEmpty(data.combinationTarget())) {
-			targets.add(target.value().getDefaultInstance());
+			targets.add(target.value());
 		}
 		return targets;
 	}
 
-	public static List<ItemStack> getAllCombinationTargets() {
-		List<ItemStack> targets = new ArrayList<>();
-		for (ItemStack accessory : getAccessoryItems()) {
-			for (ItemStack candidate : getCombinationTargets(accessory)) {
-				if (targets.stream().noneMatch(existing -> existing.is(candidate.getItem()))) {
-					targets.add(candidate);
-				}
-			}
+	public static Set<Item> getAllCombinationTargets() {
+		Set<Item> targets = new LinkedHashSet<>();
+		for (Item accessory : getAccessoryItems()) {
+			targets.addAll(getCombinationTargets(accessory.getDefaultInstance()));
 		}
 		return targets;
 	}

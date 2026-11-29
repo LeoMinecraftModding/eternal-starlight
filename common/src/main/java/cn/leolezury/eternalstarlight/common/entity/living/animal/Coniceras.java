@@ -43,8 +43,6 @@ public class Coniceras extends Animal implements Charger {
 
 	public float xBodyRot;
 	public float xBodyRotO;
-	public float zBodyRot;
-	public float zBodyRotO;
 
 	public AnimationState chargeAnimationState = new AnimationState();
 
@@ -235,7 +233,6 @@ public class Coniceras extends Animal implements Charger {
 		}
 		super.aiStep();
 		this.xBodyRotO = this.xBodyRot;
-		this.zBodyRotO = this.zBodyRot;
 
 		if (this.isCharging()) {
 			this.xBodyRot = -this.getXRot();

@@ -23,15 +23,16 @@ public class ConicerasRenderer<T extends Coniceras> extends MobRenderer<T, Conic
 	}
 
 	@Override
-	protected void setupRotations(T coniceras, PoseStack poseStack, float f, float g, float h, float i) {
-		// While charging the body yaw has to follow the synced entity yaw directly: the client side
-		// body rotation control only follows yRot while the mob is moving, and Coniceras holds still
-		// during the windup.
-		float yaw = coniceras.isCharging() ? Mth.rotLerp(h, coniceras.yRotO, coniceras.getYRot()) : g;
-		float pitch = Mth.lerp(h, coniceras.xBodyRotO, coniceras.xBodyRot);
-		float roll = Mth.lerp(h, coniceras.zBodyRotO, coniceras.zBodyRot);
+	protected void setupRotations(T coniceras, PoseStack poseStack, float bob, float bodyYaw, float partialTick, float scale) {
+		// Charging has to use the synced entity yaw.
+		// The client-side body rotation only follows yRot while the mob is moving, and Coniceras stands still during the windup.
+		float yaw = coniceras.isCharging() ? Mth.rotLerp(partialTick, coniceras.yRotO, coniceras.getYRot()) : bodyYaw;
 		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - yaw));
-		poseStack.mulPose(Axis.XP.rotationDegrees(pitch));
-		poseStack.mulPose(Axis.YP.rotationDegrees(roll));
+		poseStack.mulPose(Axis.XP.rotationDegrees(Mth.lerp(partialTick, coniceras.xBodyRotO, coniceras.xBodyRot)));
+		// [Vanilla copy] LivingEntityRenderer#setupRotations, death roll only
+		if (coniceras.deathTime > 0) {
+			float deathRoll = Mth.sqrt(((float) coniceras.deathTime + partialTick - 1.0F) / 20.0F * 1.6F);
+			poseStack.mulPose(Axis.ZP.rotationDegrees(Math.min(deathRoll, 1.0F) * this.getFlipDegrees(coniceras)));
+		}
 	}
 }

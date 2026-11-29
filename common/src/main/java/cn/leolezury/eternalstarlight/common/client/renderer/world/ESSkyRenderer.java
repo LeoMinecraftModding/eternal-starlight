@@ -23,8 +23,9 @@ import org.joml.Vector3f;
 
 public class ESSkyRenderer {
 	private static final ResourceLocation DEAD_STAR_LOCATION = EternalStarlight.id("textures/environment/dead_star.png");
-	private static final float TIME = 12500f;
-	private static final float FIXED_TIME = (float) (Mth.frac(TIME / 24000.0 - 0.25) * 2.0 + 0.5 - Math.cos(Mth.frac(TIME / 24000.0 - 0.25) * Math.PI) / 2.0) / 3.0F;
+	private static final float FROZEN_DAY_TIME = 12500f;
+	// DimensionType#timeOfDay of FROZEN_DAY_TIME
+	private static final float FROZEN_TIME_OF_DAY = (float) (Mth.frac(FROZEN_DAY_TIME / 24000.0 - 0.25) * 2.0 + 0.5 - Math.cos(Mth.frac(FROZEN_DAY_TIME / 24000.0 - 0.25) * Math.PI) / 2.0) / 3.0F;
 	private static final float STAR_SPHERE_RADIUS = 100.0F;
 	private static final float DEAD_STAR_HALF_SIZE = 60.0F;
 	// The opaque circle in dead_star.png is 48px wide in an 80px texture, i.e. 0.6 of the quad
@@ -35,7 +36,7 @@ public class ESSkyRenderer {
 	private static final float STAR_FALLOFF_END_ANGLE = (float) Mth.atan2(STAR_FALLOFF_END_RADIUS, STAR_SPHERE_RADIUS);
 	private static VertexBuffer starBuffer;
 
-	public static boolean renderSky(ClientLevel level, Matrix4f modelViewMatrix, Matrix4f matrix, float partialTicks, Camera camera, Runnable setupFog) {
+	public static boolean renderSky(ClientLevel level, Matrix4f modelViewMatrix, Matrix4f projectionMatrix, float partialTicks, Camera camera, Runnable setupFog) {
 		Minecraft minecraft = Minecraft.getInstance();
 		LevelRenderer levelRenderer = minecraft.levelRenderer;
 		setupFog.run();
@@ -49,48 +50,40 @@ public class ESSkyRenderer {
 			PoseStack poseStack = new PoseStack();
 			poseStack.mulPose(modelViewMatrix);
 
-			Vec3 vec3 = level.getSkyColor(minecraft.gameRenderer.getMainCamera().getPosition(), partialTicks);
-			float g = (float) vec3.x;
-			float h = (float) vec3.y;
-			float i = (float) vec3.z;
+			Vec3 skyColor = level.getSkyColor(minecraft.gameRenderer.getMainCamera().getPosition(), partialTicks);
+			float skyRed = (float) skyColor.x;
+			float skyGreen = (float) skyColor.y;
+			float skyBlue = (float) skyColor.z;
 			FogRenderer.levelFogColor();
 			Tesselator tesselator = Tesselator.getInstance();
 			RenderSystem.depthMask(false);
-			RenderSystem.setShaderColor(g, h, i, 1.0F);
-			ShaderInstance shaderInstance = RenderSystem.getShader();
+			RenderSystem.setShaderColor(skyRed, skyGreen, skyBlue, 1.0F);
+			ShaderInstance skyShader = RenderSystem.getShader();
 			levelRenderer.skyBuffer.bind();
-			levelRenderer.skyBuffer.drawWithShader(poseStack.last().pose(), matrix, shaderInstance);
+			levelRenderer.skyBuffer.drawWithShader(poseStack.last().pose(), projectionMatrix, skyShader);
 			VertexBuffer.unbind();
 			RenderSystem.enableBlend();
-			float[] fs = level.effects().getSunriseColor(FIXED_TIME, partialTicks);
-			float j;
-			float l;
-			float p;
-			float q;
-			float r;
-			if (fs != null) {
+			float[] sunriseColor = level.effects().getSunriseColor(FROZEN_TIME_OF_DAY, partialTicks);
+			if (sunriseColor != null) {
 				RenderSystem.setShader(GameRenderer::getPositionColorShader);
 				RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 				poseStack.pushPose();
 				poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(90.0F));
-				j = Mth.sin(level.getSunAngle(partialTicks)) < 0.0F ? 180.0F : 0.0F;
-				poseStack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(j));
+				float sunriseYaw = Mth.sin(level.getSunAngle(partialTicks)) < 0.0F ? 180.0F : 0.0F;
+				poseStack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(sunriseYaw));
 				poseStack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(90.0F));
-				float k = fs[0];
-				l = fs[1];
-				float m = fs[2];
-				Matrix4f matrix4f3 = poseStack.last().pose();
-				BufferBuilder bufferBuilder = tesselator.begin(VertexFormat.Mode.TRIANGLE_FAN, DefaultVertexFormat.POSITION_COLOR);
-				bufferBuilder.addVertex(matrix4f3, 0.0F, 100.0F, 0.0F).setColor(k, l, m, fs[3]);
+				Matrix4f sunriseMatrix = poseStack.last().pose();
+				BufferBuilder sunriseFan = tesselator.begin(VertexFormat.Mode.TRIANGLE_FAN, DefaultVertexFormat.POSITION_COLOR);
+				sunriseFan.addVertex(sunriseMatrix, 0.0F, 100.0F, 0.0F).setColor(sunriseColor[0], sunriseColor[1], sunriseColor[2], sunriseColor[3]);
 
-				for (int o = 0; o <= 16; ++o) {
-					p = (float) o * 6.2831855F / 16.0F;
-					q = Mth.sin(p);
-					r = Mth.cos(p);
-					bufferBuilder.addVertex(matrix4f3, q * 120.0F, r * 120.0F, -r * 40.0F * fs[3]).setColor(fs[0], fs[1], fs[2], 0.0F);
+				for (int step = 0; step <= 16; ++step) {
+					float angle = (float) step * 6.2831855F / 16.0F;
+					float sinAngle = Mth.sin(angle);
+					float cosAngle = Mth.cos(angle);
+					sunriseFan.addVertex(sunriseMatrix, sinAngle * 120.0F, cosAngle * 120.0F, -cosAngle * 40.0F * sunriseColor[3]).setColor(sunriseColor[0], sunriseColor[1], sunriseColor[2], 0.0F);
 				}
 
-				BufferUploader.drawWithShader(bufferBuilder.buildOrThrow());
+				BufferUploader.drawWithShader(sunriseFan.buildOrThrow());
 				poseStack.popPose();
 			}
 
@@ -105,26 +98,27 @@ public class ESSkyRenderer {
 				rainLevel = ClientWeatherState.getRainLevel(partialTicks);
 			}
 
-			j = 1.0F - rainLevel;
-			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, j);
+			float rainBrightness = 1.0F - rainLevel;
+			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, rainBrightness);
 			poseStack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-90.0F));
-			poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(FIXED_TIME * 360.0F));
-			Matrix4f matrix4f4 = poseStack.last().pose();
-			l = DEAD_STAR_HALF_SIZE;
+			poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(FROZEN_TIME_OF_DAY * 360.0F));
+			Matrix4f deadStarMatrix = poseStack.last().pose();
+			float deadStarHalfSize = DEAD_STAR_HALF_SIZE;
 			RenderSystem.setShader(GameRenderer::getPositionTexShader);
 			RenderSystem.setShaderTexture(0, DEAD_STAR_LOCATION);
-			BufferBuilder bufferBuilder2 = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-			bufferBuilder2.addVertex(matrix4f4, -l, 100.0F, -l).setUv(0.0F, 0.0F);
-			bufferBuilder2.addVertex(matrix4f4, l, 100.0F, -l).setUv(1.0F, 0.0F);
-			bufferBuilder2.addVertex(matrix4f4, l, 100.0F, l).setUv(1.0F, 1.0F);
-			bufferBuilder2.addVertex(matrix4f4, -l, 100.0F, l).setUv(0.0F, 1.0F);
-			BufferUploader.drawWithShader(bufferBuilder2.buildOrThrow());
+			BufferBuilder deadStarQuad = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+			deadStarQuad.addVertex(deadStarMatrix, -deadStarHalfSize, 100.0F, -deadStarHalfSize).setUv(0.0F, 0.0F);
+			deadStarQuad.addVertex(deadStarMatrix, deadStarHalfSize, 100.0F, -deadStarHalfSize).setUv(1.0F, 0.0F);
+			deadStarQuad.addVertex(deadStarMatrix, deadStarHalfSize, 100.0F, deadStarHalfSize).setUv(1.0F, 1.0F);
+			deadStarQuad.addVertex(deadStarMatrix, -deadStarHalfSize, 100.0F, deadStarHalfSize).setUv(0.0F, 1.0F);
+			BufferUploader.drawWithShader(deadStarQuad.buildOrThrow());
 
-			float v = 1.0f/*level.getStarBrightness(partialTicks) * j*/;
-			RenderSystem.setShaderColor(v, v, v, v);
+			// Vanilla scales stars by getStarBrightness(partialTicks) * rainBrightness, this sky keeps them at full brightness
+			float starBrightness = 1.0F;
+			RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
 			FogRenderer.setupNoFog();
 			starBuffer.bind();
-			starBuffer.drawWithShader(poseStack.last().pose(), matrix, GameRenderer.getPositionShader());
+			starBuffer.drawWithShader(poseStack.last().pose(), projectionMatrix, GameRenderer.getPositionShader());
 			VertexBuffer.unbind();
 			setupFog.run();
 
@@ -134,16 +128,8 @@ public class ESSkyRenderer {
 			poseStack.popPose();
 			RenderSystem.setShaderColor(0.0F, 0.0F, 0.0F, 1.0F);
 
-			/*double d = minecraft.player.getEyePosition(partialTicks).y - level.getLevelData().getHorizonHeight(level);
-			if (d < 0.0) {
-				poseStack.pushPose();
-				poseStack.translate(0.0F, 12.0F, 0.0F);
-				levelRenderer.darkBuffer.bind();
-				levelRenderer.darkBuffer.drawWithShader(poseStack.last().pose(), matrix, shaderInstance);
-				VertexBuffer.unbind();
-				poseStack.popPose();
-			}*/
-
+			// The vanilla bottom sky disc (LevelRenderer#darkBuffer) is deliberately not drawn,
+			// it would paint a black lower hemisphere whenever the camera eye is below y=63, cutting the star sphere in half.
 			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 			RenderSystem.depthMask(true);
 		}
@@ -167,26 +153,26 @@ public class ESSkyRenderer {
 		RandomSource densityRandom = RandomSource.create(336103L);
 		BufferBuilder bufferBuilder = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
 
-		for (int j = 0; j < 3000; ++j) {
-			float g = randomSource.nextFloat() * 2.0F - 1.0F;
-			float h = randomSource.nextFloat() * 2.0F - 1.0F;
-			float k = randomSource.nextFloat() * 2.0F - 1.0F;
-			float l = 0.15F + randomSource.nextFloat() * 0.1F;
-			float m = Mth.lengthSquared(g, h, k);
-			if (!(m <= 0.010000001F) && !(m >= 1.0F)) {
-				Vector3f vector3f = (new Vector3f(g, h, k)).normalize(STAR_SPHERE_RADIUS);
-				float n = (float) (randomSource.nextDouble() * 3.1415927410125732 * 2.0);
-				Quaternionf quaternionf = (new Quaternionf()).rotateTo(new Vector3f(0.0F, 0.0F, -1.0F), vector3f).rotateZ(n);
+		for (int star = 0; star < 3000; ++star) {
+			float starX = randomSource.nextFloat() * 2.0F - 1.0F;
+			float starY = randomSource.nextFloat() * 2.0F - 1.0F;
+			float starZ = randomSource.nextFloat() * 2.0F - 1.0F;
+			float starSize = 0.15F + randomSource.nextFloat() * 0.1F;
+			float lengthSq = Mth.lengthSquared(starX, starY, starZ);
+			if (!(lengthSq <= 0.010000001F) && !(lengthSq >= 1.0F)) {
+				Vector3f starCenter = (new Vector3f(starX, starY, starZ)).normalize(STAR_SPHERE_RADIUS);
+				float rollAngle = (float) (randomSource.nextDouble() * 3.1415927410125732 * 2.0);
+				Quaternionf rotation = (new Quaternionf()).rotateTo(new Vector3f(0.0F, 0.0F, -1.0F), starCenter).rotateZ(rollAngle);
 				// Drop stars that would be drawn over the dead star's opaque disk (centered at local +Y),
 				// fading the density back to normal around it so the sky still looks natural.
-				float dot = h / Mth.sqrt(m);
-				float angle = (float) Math.acos(Mth.clamp(dot, -1.0F, 1.0F));
-				float keepChance = (float) Mth.smoothstep(Mth.clampedMap(angle, STAR_HOLE_ANGLE, STAR_FALLOFF_END_ANGLE, 0.0F, 1.0F));
+				float dot = starY / Mth.sqrt(lengthSq);
+				float polarAngle = (float) Math.acos(Mth.clamp(dot, -1.0F, 1.0F));
+				float keepChance = (float) Mth.smoothstep(Mth.clampedMap(polarAngle, STAR_HOLE_ANGLE, STAR_FALLOFF_END_ANGLE, 0.0F, 1.0F));
 				if (densityRandom.nextFloat() < keepChance) {
-					bufferBuilder.addVertex(vector3f.add((new Vector3f(l, -l, 0.0F)).rotate(quaternionf)));
-					bufferBuilder.addVertex(vector3f.add((new Vector3f(l, l, 0.0F)).rotate(quaternionf)));
-					bufferBuilder.addVertex(vector3f.add((new Vector3f(-l, l, 0.0F)).rotate(quaternionf)));
-					bufferBuilder.addVertex(vector3f.add((new Vector3f(-l, -l, 0.0F)).rotate(quaternionf)));
+					bufferBuilder.addVertex(starCenter.add((new Vector3f(starSize, -starSize, 0.0F)).rotate(rotation)));
+					bufferBuilder.addVertex(starCenter.add((new Vector3f(starSize, starSize, 0.0F)).rotate(rotation)));
+					bufferBuilder.addVertex(starCenter.add((new Vector3f(-starSize, starSize, 0.0F)).rotate(rotation)));
+					bufferBuilder.addVertex(starCenter.add((new Vector3f(-starSize, -starSize, 0.0F)).rotate(rotation)));
 				}
 			}
 		}

@@ -21,7 +21,7 @@ public class OrbOfProphecyItem extends Item {
 		Level level = useOnContext.getLevel();
 		Player player = useOnContext.getPlayer();
 		BlockPos pos = useOnContext.getClickedPos();
-		if (level.getBlockState(pos).is(ESTags.Blocks.PORTAL_FRAME_BLOCKS)) {
+		if (level.getBlockState(pos).is(ESTags.Blocks.PORTAL_FRAME_BLOCKS) && ESPortalBlock.canActivatePortal(level)) {
 			if (ESPortalBlock.validateAndPlacePortal(level, pos)) {
 				level.playSound(player, pos, SoundEvents.PORTAL_TRIGGER, SoundSource.BLOCKS, 1.0F, 1.0F);
 				return InteractionResult.sidedSuccess(level.isClientSide);

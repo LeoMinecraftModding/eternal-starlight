@@ -197,8 +197,11 @@ public class ESPortalBlock extends BaseEntityBlock implements Portal {
 	public DimensionTransition getPortalDestination(ServerLevel serverLevel, Entity entity, BlockPos blockPos) {
 		Level entityLevel = entity.level();
 		MinecraftServer server = entityLevel.getServer();
-		ResourceKey<Level> destination = entity.level().dimension() == ESDimensions.STARLIGHT_KEY
-			? Level.OVERWORLD : ESDimensions.STARLIGHT_KEY;
+		ResourceKey<Level> destination = entityLevel.dimension() == ESDimensions.STARLIGHT_KEY
+			? ESConfig.INSTANCE.portalConfig.returnDimensionKey() : ESDimensions.STARLIGHT_KEY;
+		if (destination.location().equals(entityLevel.dimension().location())) {
+			return null;
+		}
 		if (server != null) {
 			ServerLevel destinationLevel = server.getLevel(destination);
 			if (destinationLevel != null) {
@@ -208,6 +211,10 @@ public class ESPortalBlock extends BaseEntityBlock implements Portal {
 			}
 		}
 		return null;
+	}
+
+	public static boolean canActivatePortal(Level level) {
+		return ESConfig.INSTANCE.portalConfig.activatableInAnyDimension || level.dimension().equals(ESConfig.INSTANCE.portalConfig.returnDimensionKey());
 	}
 
 	@Override
