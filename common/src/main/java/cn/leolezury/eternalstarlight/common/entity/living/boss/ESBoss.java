@@ -9,6 +9,7 @@ import cn.leolezury.eternalstarlight.common.entity.living.phase.MultiBehaviorUse
 import cn.leolezury.eternalstarlight.common.platform.ESPlatform;
 import cn.leolezury.eternalstarlight.common.registry.*;
 import cn.leolezury.eternalstarlight.common.util.GlobalVec3;
+import net.minecraft.Util;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -39,12 +40,15 @@ import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -55,7 +59,19 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 	private static final String TAG_SPAWNED = "spawned";
 	private static final String TAG_PHASE = "phase";
 	private static final String TAG_ACTIVATED = "activated";
-
+	private static final String TAG_DEFEATED = "defeated";
+	private static final int LOOT_CHEST_RADIUS = 5;
+	private static final int LOOT_CHEST_DEPTH = 16;
+	private static final List<BlockPos> LOOT_CHEST_OFFSETS = Util.make(new ArrayList<>(), offsets -> {
+		for (int dx = -LOOT_CHEST_RADIUS; dx <= LOOT_CHEST_RADIUS; dx++) {
+			for (int dz = -LOOT_CHEST_RADIUS; dz <= LOOT_CHEST_RADIUS; dz++) {
+				if (dx * dx + dz * dz <= LOOT_CHEST_RADIUS * LOOT_CHEST_RADIUS) {
+					offsets.add(new BlockPos(dx, 0, dz));
+				}
+			}
+		}
+		offsets.sort(Comparator.comparingInt(pos -> pos.getX() * pos.getX() + pos.getZ() * pos.getZ()));
+	});
 	protected final List<UUID> fightParticipants = new ArrayList<>();
 
 	protected ESBoss(EntityType<? extends ESBoss> type, Level level) {
@@ -108,6 +124,7 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 
 	private GlobalVec3 initialPos = GlobalVec3.of(Level.OVERWORLD, Vec3.ZERO);
 	private boolean spawned = false;
+	private boolean defeated = false;
 
 	public GlobalVec3 getInitialPos() {
 		return initialPos;
@@ -141,6 +158,7 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		if (compoundTag.contains(TAG_ACTIVATED, CompoundTag.TAG_INT)) {
 			setActivated(compoundTag.getBoolean(TAG_ACTIVATED));
 		}
+		defeated = compoundTag.getBoolean(TAG_DEFEATED);
 	}
 
 	@Override
@@ -150,6 +168,7 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		compoundTag.putBoolean(TAG_SPAWNED, spawned);
 		compoundTag.putInt(TAG_PHASE, getPhase());
 		compoundTag.putBoolean(TAG_ACTIVATED, isActivated());
+		compoundTag.putBoolean(TAG_DEFEATED, defeated);
 	}
 
 	@Override
@@ -240,6 +259,22 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		super.remove(reason);
 	}
 
+	protected void bossDefeat() {
+		if (defeated) {
+			return;
+		}
+		defeated = true;
+		for (UUID uuid : fightParticipants) {
+			Player player = level().getPlayerByUUID(uuid);
+			if (player != null && player.isAlive() && player.level().dimension() == level().dimension()) {
+				increaseBossChallengeCount(player);
+			}
+		}
+		trySpawnBossSpawner();
+		trySpawnLoot();
+		fightParticipants.clear();
+	}
+
 	protected void increaseBossChallengeCount(Player player) {
 		Map<ResourceLocation, Integer> challengeCounts = ESDataAttachments.BOSS_CHALLENGE_COUNTS.getData(player);
 		Map<ResourceLocation, Integer> newChallengeCounts = new HashMap<>(challengeCounts);
@@ -247,39 +282,37 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		ESDataAttachments.BOSS_CHALLENGE_COUNTS.setData(player, newChallengeCounts);
 	}
 
-	protected void bossDefeat() {
-		for (UUID uuid : fightParticipants) {
-			Player player = level().getPlayerByUUID(uuid);
-			if (player != null && player.isAlive() && player.level().dimension() == level().dimension()) {
-				increaseBossChallengeCount(player);
-			}
+	protected void trySpawnBossSpawner() {
+		BlockPos spawnerPos = getBossSpawnerPos();
+		if (!canPlaceBossSpawner(spawnerPos)) {
+			return;
 		}
-		trySpawnLoot();
-		if (ESConfig.INSTANCE.enableBossRespawn) {
-			BlockState spawnerState = getBossSpawnerForRespawn();
-			if (!spawnerState.isAir() && initialPos.dimension() == level().dimension()) {
-				BlockPos spawnerPos = BlockPos.containing(initialPos.pos());
-				if (canBossSpawnerReplace(spawnerPos, level().getBlockState(spawnerPos))) {
-					level().setBlockAndUpdate(spawnerPos, spawnerState);
-					if (level().getBlockEntity(spawnerPos) instanceof BossSpawnerBlockEntity<?> blockEntity) {
-						blockEntity.setSpawnCooldown(ESConfig.INSTANCE.bossRespawnCooldown);
-					}
-				}
-			}
+		level().setBlockAndUpdate(spawnerPos, getBossSpawnerForRespawn());
+		if (level().getBlockEntity(spawnerPos) instanceof BossSpawnerBlockEntity<?> blockEntity) {
+			blockEntity.setSpawnCooldown(ESConfig.INSTANCE.bossRespawnCooldown);
 		}
-		fightParticipants.clear();
+	}
+
+	private BlockPos getBossSpawnerPos() {
+		return BlockPos.containing(initialPos.pos());
+	}
+
+	private boolean hasBossSpawnerSpot() {
+		return ESConfig.INSTANCE.enableBossRespawn
+			&& !getBossSpawnerForRespawn().isAir()
+			&& initialPos.dimension() == level().dimension();
+	}
+
+	private boolean canPlaceBossSpawner(BlockPos pos) {
+		return hasBossSpawnerSpot() && canBossSpawnerReplace(pos, level().getBlockState(pos));
 	}
 
 	protected BlockState getBossSpawnerForRespawn() {
 		return Blocks.AIR.defaultBlockState();
 	}
 
-	protected boolean shouldSpawnLoot() {
-		return level().getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT);
-	}
-
-	protected boolean shouldSpawnLootChest() {
-		return ESConfig.INSTANCE.enableLootChest && !fightParticipants.isEmpty();
+	protected boolean canBossSpawnerReplace(BlockPos pos, BlockState state) {
+		return state.isAir() || (state.canBeReplaced() && ESPlatform.INSTANCE.postEntityDestroyBlockEvent(level(), pos, this));
 	}
 
 	protected void trySpawnLoot() {
@@ -317,27 +350,12 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		}
 	}
 
-	protected void grantSpecialLoot(ServerPlayer player) {
+	protected boolean shouldSpawnLoot() {
+		return level().getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT);
 	}
 
-	protected boolean canBossSpawnerReplace(BlockPos pos, BlockState state) {
-		return state.isAir() || (state.canBeReplaced() && ESPlatform.INSTANCE.postEntityDestroyBlockEvent(level(), pos, this));
-	}
-
-	protected boolean canBossLootChestReplace(BlockPos pos, BlockState state) {
-		return state.isAir() || (state.canBeReplaced() && ESPlatform.INSTANCE.postEntityDestroyBlockEvent(level(), pos, this));
-	}
-
-	protected Optional<BlockPos> getLootChestPos() {
-		BlockPos chestPos = blockPosition();
-		while (canBossLootChestReplace(chestPos, level().getBlockState(chestPos)) && chestPos.getY() > level().getMinBuildHeight()) {
-			chestPos = chestPos.below();
-		}
-		chestPos = chestPos.above();
-		if (shouldSpawnLootChest() && canBossLootChestReplace(chestPos, level().getBlockState(chestPos))) {
-			return Optional.of(chestPos);
-		}
-		return Optional.empty();
+	protected boolean shouldSpawnLootChest() {
+		return ESConfig.INSTANCE.enableLootChest && !fightParticipants.isEmpty();
 	}
 
 	protected boolean spawnBossLootChest(ServerLevel serverLevel) {
@@ -360,7 +378,56 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		return false;
 	}
 
+	protected Optional<BlockPos> getLootChestPos() {
+		if (!shouldSpawnLootChest()) {
+			return Optional.empty();
+		}
+		BlockPos center = blockPosition();
+		BlockPos spawnerPos = hasBossSpawnerSpot() ? getBossSpawnerPos() : null;
+		for (BlockPos offset : LOOT_CHEST_OFFSETS) {
+			Optional<BlockPos> chestPos = findLootChestPos(center, center.getX() + offset.getX(), center.getZ() + offset.getZ(), spawnerPos);
+			if (chestPos.isPresent()) {
+				return chestPos;
+			}
+		}
+		return Optional.empty();
+	}
+
+	private Optional<BlockPos> findLootChestPos(BlockPos center, int x, int z, @Nullable BlockPos spawnerPos) {
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		int minY = Math.max(level().getMinBuildHeight(), center.getY() - LOOT_CHEST_DEPTH);
+		for (int y = center.getY() + 1; y >= minY; y--) {
+			pos.set(x, y, z);
+			if (pos.equals(spawnerPos) || pos.below().equals(spawnerPos) || !level().getBlockState(pos).canBeReplaced()) {
+				continue;
+			}
+			if (level().getBlockState(pos.below()).canBeReplaced()) {
+				continue;
+			}
+			if (!hasLineOfSight(center, pos)) {
+				continue;
+			}
+			BlockPos chestPos = pos.immutable();
+			if (canBossLootChestReplace(chestPos, level().getBlockState(chestPos))) {
+				return Optional.of(chestPos);
+			}
+		}
+		return Optional.empty();
+	}
+
+	private boolean hasLineOfSight(BlockPos from, BlockPos to) {
+		BlockHitResult hitResult = level().clip(new ClipContext(Vec3.atCenterOf(from), Vec3.atCenterOf(to), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+		return hitResult.getType() == HitResult.Type.MISS || hitResult.getBlockPos().equals(to);
+	}
+
+	protected boolean canBossLootChestReplace(BlockPos pos, BlockState state) {
+		return state.isAir() || (state.canBeReplaced() && ESPlatform.INSTANCE.postEntityDestroyBlockEvent(level(), pos, this));
+	}
+
 	protected void modifyBossLootChest(LootChestBlockEntity blockEntity) {
+	}
+
+	protected void grantSpecialLoot(ServerPlayer player) {
 	}
 
 	@Override
@@ -368,6 +435,9 @@ public abstract class ESBoss extends Monster implements MultiBehaviorUser {
 		super.tick();
 		if (!level().isClientSide) {
 			initializeBossOnFirstSpawn();
+			if (getHealth() > 0) {
+				defeated = false;
+			}
 			if (!canBossMove() && level().dimension() == initialPos.dimension()) {
 				setPos(initialPos.pos().x, position().y, initialPos.pos().z);
 			}

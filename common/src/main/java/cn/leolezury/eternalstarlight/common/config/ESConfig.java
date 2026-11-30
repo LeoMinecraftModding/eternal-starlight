@@ -39,7 +39,7 @@ public class ESConfig {
 	public ItemsConfig itemsConfig = new ItemsConfig();
 
 	public static class PortalConfig {
-		public String returnDimension = Level.OVERWORLD.location().toString();
+		public String returnDimension = "minecraft:overworld";
 		public boolean activatableInAnyDimension = true;
 
 		public ResourceKey<Level> returnDimensionKey() {

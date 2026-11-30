@@ -78,6 +78,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
@@ -904,9 +905,11 @@ public class ESCommonHandler {
 	public static void onClientToServerSimpleAction(ServerPlayer player, String id) {
 		switch (id) {
 			case SimpleActionPacket.C2S_SWING_ATTACK -> {
-				ItemStack stack = player.getItemInHand(InteractionHand.MAIN_HAND);
-				if (stack.getItem() instanceof SwingAttackWeapon weapon) {
-					weapon.performSwingAttack(stack, player);
+				if (player.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+					ItemStack stack = player.getItemInHand(InteractionHand.MAIN_HAND);
+					if (stack.getItem() instanceof SwingAttackWeapon weapon) {
+						weapon.performSwingAttack(stack, player);
+					}
 				}
 			}
 		}
